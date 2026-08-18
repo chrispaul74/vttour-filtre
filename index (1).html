@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Filtre VTTour — T2 sans portage</title>
+<style>
+  :root {
+    --bg: #f4f1f0;
+    --ink: #1f2a24;
+    --accent: #2f6b4f;
+    --accent-light: #dcece2;
+    --border: #cfd8d2;
+    --danger: #a3392b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    margin: 0;
+    padding: 24px;
+    line-height: 1.5;
+  }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  .sub { color: #5a6a60; margin-bottom: 20px; font-size: 0.95rem; }
+  .panel {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px;
+    margin-bottom: 20px;
+  }
+  label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.9rem; }
+  .regions { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+  .regions label { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+  button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 11px 20px;
+    border-radius: 7px;
+    font-size: 0.95rem;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  button:disabled { background: #9db3a8; cursor: wait; }
+  .status { margin-top: 12px; font-size: 0.88rem; color: #5a6a60; white-space: pre-line; }
+  .error { background: #fbe9e6; border: 1px solid var(--danger); color: var(--danger); padding: 12px; border-radius: 8px; margin-top: 12px; font-size: 0.9rem; }
+  select#regionSelect {
+    width: 100%;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.9rem;
+    margin-bottom: 10px;
+    background: white;
+  }
+  select#regionSelect optgroup { font-weight: 700; color: var(--accent); }
+  select#regionSelect option { padding: 3px 6px; font-weight: 400; color: var(--ink); }
+  .hint { font-size: 0.8rem; color: #7a8a80; margin-bottom: 14px; }
+  .region-block { margin-bottom: 26px; }
+  .region-title { font-size: 1.1rem; font-weight: 700; margin-bottom: 10px; border-bottom: 2px solid var(--accent-light); padding-bottom: 4px; }
+  .route {
+    background: white;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 8px;
+  }
+  .route-name { font-weight: 600; }
+  .route-meta { font-size: 0.85rem; color: #5a6a60; margin-top: 4px; }
+  .route a { color: var(--accent); text-decoration: none; font-size: 0.85rem; }
+  .empty { color: #7a8a80; font-style: italic; font-size: 0.9rem; }
+  .count-tag {
+    display: inline-block;
+    background: var(--accent-light);
+    color: var(--accent);
+    font-size: 0.8rem;
+    padding: 2px 8px;
+    border-radius: 12px;
+    margin-left: 8px;
+  }
+  #exportBtn { background: #4a5a52; margin-left: 10px; display: none; }
+</style>
+</head>
+<body>
+
+<h1>Filtre topo-guide VTTour — T2, sans portage</h1>
+<div class="sub">Haute-Savoie · Valais · Val d'Aoste — plateforme indépendante (clé API côté serveur)</div>
+
+<div class="panel">
+  <label for="regionSelect">Régions à interroger (Ctrl/Cmd + clic pour sélection multiple)</label>
+  <select id="regionSelect" multiple size="12"></select>
+  <div class="hint">Présélection : Haute-Savoie, Valais, Val d'Aoste. Ajoute d'autres régions au besoin — chaque région ajoutée consomme du quota API.</div>
+
+  <button id="runBtn" onclick="runFilter()">Lancer le filtre</button>
+  <button id="exportBtn" onclick="exportCsv()">Exporter en CSV</button>
+  <div class="status" id="status"></div>
+  <div id="errorBox"></div>
+</div>
+
+<div id="results"></div>
+
+<script>
+// Liste complète des régions telle qu'affichée sur vttour.fr/topos/
+const REGIONS_BY_COUNTRY = {
+  "France": {
+    "01": "Ain", "02": "Aisne", "03": "Allier", "04": "Alpes-de-Haute-Provence",
+    "05": "Hautes-Alpes", "06": "Alpes-Maritimes", "07": "Ardèche", "08": "Ardennes",
+    "09": "Ariège", "10": "Aube", "11": "Aude", "12": "Aveyron", "13": "Bouches-du-Rhône",
+    "14": "Calvados", "15": "Cantal", "16": "Charente", "17": "Charente-Maritime",
+    "18": "Cher", "19": "Corrèze", "21": "Côte-d'Or", "22": "Côtes-d'Armor",
+    "23": "Creuse", "24": "Dordogne", "25": "Doubs", "26": "Drôme", "27": "Eure",
+    "28": "Eure-et-Loir", "29": "Finistère", "2A": "Corse-du-Sud", "2B": "Haute-Corse",
+    "30": "Gard", "31": "Haute-Garonne", "32": "Gers", "33": "Gironde", "34": "Hérault",
+    "35": "Ille-et-Vilaine", "36": "Indre", "37": "Indre-et-Loire", "38": "Isère",
+    "39": "Jura", "40": "Landes", "41": "Loir-et-Cher", "42": "Loire",
+    "43": "Haute-Loire", "44": "Loire-Atlantique", "45": "Loiret", "46": "Lot",
+    "47": "Lot-et-Garonne", "48": "Lozère", "49": "Maine-et-Loire", "50": "Manche",
+    "51": "Marne", "52": "Haute-Marne", "53": "Mayenne", "54": "Meurthe-et-Moselle",
+    "55": "Meuse", "56": "Morbihan", "57": "Moselle", "58": "Nièvre", "59": "Nord",
+    "60": "Oise", "61": "Orne", "62": "Pas-de-Calais", "63": "Puy-de-Dôme",
+    "64": "Pyrénées-Atlantiques", "65": "Hautes-Pyrénées", "66": "Pyrénées-Orientales",
+    "67": "Bas-Rhin", "68": "Haut-Rhin", "69": "Rhône", "70": "Haute-Saône",
+    "71": "Saône-et-Loire", "72": "Sarthe", "73": "Savoie", "74": "Haute-Savoie",
+    "75": "Paris", "76": "Seine-Maritime", "77": "Seine-et-Marne", "78": "Yvelines",
+    "79": "Deux-Sèvres", "80": "Somme", "81": "Tarn", "82": "Tarn-et-Garonne",
+    "83": "Var", "84": "Vaucluse", "85": "Vendée", "86": "Vienne", "87": "Haute-Vienne",
+    "88": "Vosges", "89": "Yonne", "90": "Territoire de Belfort", "91": "Essonne",
+    "92": "Hauts-de-Seine", "93": "Seine-Saint-Denis", "94": "Val-de-Marne",
+    "95": "Val-d'Oise", "976": "Mayotte", "987": "Tahiti"
+  },
+  "Suisse": {
+    "AG": "Argovie", "AI": "Appenzell Rhodes-Intérieures", "AR": "Appenzell Rhodes-Extérieures",
+    "BE": "Berne", "BL": "Bâle-Campagne", "BS": "Bâle-Ville", "FR": "Fribourg",
+    "GE": "Genève", "GL": "Glaris", "GR": "Grisons", "JU": "Jura", "LU": "Lucerne",
+    "NE": "Neuchâtel", "NW": "Nidwald", "OW": "Obwald", "SG": "Saint-Gall",
+    "SH": "Schaffhouse", "SO": "Soleure", "SZ": "Schwytz", "TG": "Thurgovie",
+    "TI": "Tessin", "UR": "Uri", "VD": "Vaud", "VS": "Valais", "ZG": "Zoug", "ZH": "Zurich"
+  },
+  "Italie": {
+    "AB": "Abruzzes", "AO": "Val d'Aoste", "AP": "Apennins", "FV": "Frioul Vénétie-Julienne",
+    "LI": "Ligurie", "LO": "Lombardie", "PI": "Piemont", "SA": "Sardaigne",
+    "SI": "Sicile", "TH": "Trentin Haut-Adige", "TO": "Toscane", "VE": "Vénétie"
+  },
+  "Espagne": {
+    "AA": "Aragon", "AD": "Andalousie", "CL": "Castille-et-León", "CM": "Communauté de Madrid",
+    "CN": "Canaries", "CT": "Catalogne", "CV": "Communauté Valencienne",
+    "MU": "Région de Murcie", "NR": "Navarre", "PB": "Pays Basque"
+  },
+  "Autre": { "--": "En attente de classement" },
+  "Belgique": { "BG": "Belgique" },
+  "Canada": { "CB": "Colombie-Britannique", "LA": "Laurentides" },
+  "Cap-Vert": { "CE": "Cap-Vert" },
+  "Chili": { "CH": "Désert d'Atacama" },
+  "Équateur": { "EQ": "Équateur" },
+  "Etats-Unis": {
+    "AZ": "Arizona", "CA": "Californie", "CO": "Colorado", "ID": "Idaho",
+    "NV": "Nevada", "UT": "Utah", "WA": "Washington", "WY": "Wyoming"
+  },
+  "Gambie": { "GA": "Gambie" },
+  "Georgie": { "GO": "Georgie" },
+  "Groenland": { "GN": "Groenland" },
+  "Inde": { "IN": "Inde" },
+  "Irlande": { "IE": "Irlande" },
+  "Islande": { "IS": "Islande" },
+  "Kirghistan": { "KG": "Kirghistan" },
+  "Madagascar": { "MD": "Madagascar" },
+  "Madère": { "MR": "Madère" },
+  "Maroc": { "MA": "Maroc" },
+  "Mexique": { "MX": "Mexique" },
+  "Népal": { "AN": "Annapurnas" },
+  "Pérou": { "PE": "Pérou" },
+  "Polynésie Française": { "PF": "Polynésie Française" },
+  "Portugal": {
+    "AV": "Algarve", "BA": "District de Braga", "BJ": "District de Beja", "LB": "District de Lisbonne"
+  },
+  "Royaume-Uni": {
+    "EC": "Ecosse", "GB": "Angleterre", "IR": "Irlande du Nord", "PG": "Pays de Galle"
+  },
+  "Slovénie": { "SL": "Slovénie" },
+  "Turquie": { "CP": "Cappadoce" }
+};
+
+// Sélection par défaut à l'ouverture
+const DEFAULT_SELECTED = ["74", "VS", "AO"];
+
+// Table de correspondance code -> libellé (pour l'affichage des résultats)
+const REGION_LABELS = {};
+for (const country in REGIONS_BY_COUNTRY) {
+  for (const code in REGIONS_BY_COUNTRY[country]) {
+    REGION_LABELS[code] = REGIONS_BY_COUNTRY[country][code];
+  }
+}
+
+function buildRegionSelect() {
+  const select = document.getElementById('regionSelect');
+  select.innerHTML = '';
+  for (const country in REGIONS_BY_COUNTRY) {
+    const group = document.createElement('optgroup');
+    group.label = country;
+    for (const code in REGIONS_BY_COUNTRY[country]) {
+      const opt = document.createElement('option');
+      opt.value = code;
+      opt.textContent = `${REGIONS_BY_COUNTRY[country][code]} (${code})`;
+      if (DEFAULT_SELECTED.includes(code)) opt.selected = true;
+      group.appendChild(opt);
+    }
+    select.appendChild(group);
+  }
+}
+buildRegionSelect();
+
+let lastResults = {};
+
+function setStatus(msg) {
+  document.getElementById('status').textContent = msg;
+}
+
+function showError(msg) {
+  document.getElementById('errorBox').innerHTML = `<div class="error"><strong>Erreur :</strong> ${msg}</div>`;
+}
+
+async function fetchDeptTopos(deptCode) {
+  let all = [];
+  let page = 1;
+  while (true) {
+    const url = `/api/topos?d=${encodeURIComponent(deptCode)}&n=1000&p=${page}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status} pour ${deptCode}`);
+    const data = await res.json();
+    if (data.ERROR) throw new Error(`API : "${data.ERROR}"`);
+    const values = Object.values(data).filter(v => v && typeof v === 'object' && v.id);
+    if (values.length === 0) break;
+    all = all.concat(values);
+    if (values.length < 1000) break;
+    page++;
+    if (page > 20) break;
+  }
+  return all;
+}
+
+function isT2SansPortage(topo) {
+  const diff = topo.difficulte && topo.difficulte.descente;
+  const portage = topo.denivele ? parseFloat(topo.denivele.portage || '0') : 0;
+  return diff === 'T2' && (!portage || portage === 0);
+}
+
+function renderResults(byRegion) {
+  const container = document.getElementById('results');
+  container.innerHTML = '';
+  for (const code of Object.keys(byRegion)) {
+    const label = REGION_LABELS[code] || code;
+    const routes = byRegion[code];
+    const block = document.createElement('div');
+    block.className = 'region-block';
+    block.innerHTML = `<div class="region-title">${label} <span class="count-tag">${routes.length} parcours</span></div>`;
+
+    if (routes.length === 0) {
+      block.innerHTML += `<div class="empty">Aucun parcours T2 sans portage trouvé.</div>`;
+    } else {
+      routes
+        .sort((a, b) => a.voie.localeCompare(b.voie))
+        .forEach(t => {
+          const div = document.createElement('div');
+          div.className = 'route';
+          const montee = t.denivele?.montee || '?';
+          const descente = t.denivele?.descente || '?';
+          div.innerHTML = `
+            <div class="route-name">${t.voie}</div>
+            <div class="route-meta">
+              ${t.distance ? t.distance + ' km' : ''} ·
+              D+ ${montee} m · D- ${descente} m ·
+              descente ${t.difficulte?.descente || '?'} (max ${t.difficulte?.['descente max'] || '?'}) ·
+              montée ${t.difficulte?.montee || '?'}
+              ${t.depart?.nom ? ' · départ : ' + t.depart.nom : ''}
+            </div>
+            <a href="https://vttour.fr/topo/${t.id}" target="_blank">Voir la fiche complète →</a>
+          `;
+          block.appendChild(div);
+        });
+    }
+    container.appendChild(block);
+  }
+}
+
+async function runFilter() {
+  const errorBox = document.getElementById('errorBox');
+  errorBox.innerHTML = '';
+  document.getElementById('results').innerHTML = '';
+  document.getElementById('exportBtn').style.display = 'none';
+
+  const checked = Array.from(document.getElementById('regionSelect').selectedOptions).map(o => o.value);
+  if (checked.length === 0) {
+    showError('Sélectionne au moins une région dans le menu.');
+    return;
+  }
+
+  const btn = document.getElementById('runBtn');
+  btn.disabled = true;
+
+  const byRegion = {};
+  try {
+    for (const code of checked) {
+      setStatus(`Récupération — ${REGION_LABELS[code] || code}...`);
+      const topos = await fetchDeptTopos(code);
+      setStatus(`${REGION_LABELS[code] || code} : ${topos.length} topos reçus, filtrage...`);
+      byRegion[code] = topos.filter(isT2SansPortage);
+    }
+    setStatus('Terminé.');
+    lastResults = byRegion;
+    renderResults(byRegion);
+    document.getElementById('exportBtn').style.display = 'inline-block';
+  } catch (e) {
+    setStatus('');
+    showError(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function exportCsv() {
+  const rows = [['Région', 'Nom', 'Distance_km', 'D+', 'D-', 'Difficulte_descente', 'Difficulte_descente_max', 'Difficulte_montee', 'Depart', 'Lien']];
+  for (const code of Object.keys(lastResults)) {
+    const label = REGION_LABELS[code] || code;
+    for (const t of lastResults[code]) {
+      rows.push([
+        label, t.voie, t.distance || '', t.denivele?.montee || '', t.denivele?.descente || '',
+        t.difficulte?.descente || '', t.difficulte?.['descente max'] || '', t.difficulte?.montee || '',
+        t.depart?.nom || '', `https://vttour.fr/topo/${t.id}`
+      ]);
+    }
+  }
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'vttour_t2_sans_portage.csv';
+  link.click();
+}
+</script>
+
+</body>
+</html>
